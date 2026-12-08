@@ -1,11 +1,11 @@
 Package: sharp-mx2651-raster-v02
-Version: 0.2.1
+Version: 0.3.0
 Section: text
 Priority: optional
 Architecture: all
 Maintainer: Sharp MX-2651 raster driver contributors <local@localhost>
 Depends: cups (>= 2.2), cups-filters, ghostscript, python3 (>= 3.8)
-Description: Experimental CUPS raster PCL XL driver for Sharp MX-2651
+Description: Independent beta CUPS raster PCL XL driver for Sharp MX-2651
  Independent driver using Ghostscript rasterization for color printing.
  Includes job-level automatic color detection, paper source and media
  selection, and rendering quality options. Requires CUPS 2.x PPD support.

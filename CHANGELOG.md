@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 — 2026-12-07 (beta candidate)
+- No change to printing logic compared with 0.2.1; update version metadata.
+- Record physical validation of C1–C4 and R6–R14 (A5 not tested).
+- Document confirmed tray mapping, compatibility and queue error recovery.
+- Add cancellation regression test and release-ready documentation.
+- Physical cancellation and install smoke test of 0.3.0 remain pending.
+
 ## 0.2.1 — 2026-12-07 (experimental)
 - Fix color mode conflict: explicit monochrome wins over conflicting color or
   automatic; automatic wins over color.

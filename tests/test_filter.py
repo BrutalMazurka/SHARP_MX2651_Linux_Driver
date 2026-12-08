@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -117,6 +118,40 @@ class TestFilter(unittest.TestCase):
         job = self.run_filter(copies="2")
         self.assertNotEqual(job.returncode, 0)
         self.assertEqual(job.stdout, b"")
+
+    def test_cancel_during_rasterization(self):
+        # Wait for the real filter to enter the expensive Ghostscript pass,
+        # then terminate it as CUPS would. This is not a backend/printer test.
+        job_tmp = self.work / "cancel-spool"
+        job_tmp.mkdir()
+        log_path = self.work / "cancel-stderr.txt"
+        output = self.work / "cancel-output.prn"
+        env = {**self.env, "TMPDIR": str(job_tmp)}
+        args = [str(FILTER), "1", "test", "cancel", "1",
+                "ColorModel=RGB Resolution=600dpi SharpQuality=Enhanced",
+                str(self.work / "mixed.pdf")]
+        with log_path.open("wb") as log, output.open("wb") as data:
+            proc = subprocess.Popen(args, stdout=data, stderr=log, env=env)
+            try:
+                deadline = time.monotonic() + 15
+                while b"Rasterizing PDF" not in log_path.read_bytes():
+                    self.assertIsNone(proc.poll(), log_path.read_text())
+                    self.assertLess(time.monotonic(), deadline, "Raster stage not reached")
+                    time.sleep(0.01)
+                # Give Ghostscript time to start; 1200 dpi on two A4 pages
+                # keeps the conversion busy on typical CI systems.
+                time.sleep(0.08)
+                self.assertIsNone(proc.poll(), log_path.read_text())
+                proc.terminate()
+                status = proc.wait(timeout=10)
+                self.assertNotEqual(status, 0)
+                self.assertIn(b"Job cancelled", log_path.read_bytes())
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=10)
+        self.assertEqual(output.stat().st_size, 0)
+        self.assertEqual(list(job_tmp.iterdir()), [])
 
     def test_ppm_and_mapping(self):
         p = self.work/"probe-test.ppm"

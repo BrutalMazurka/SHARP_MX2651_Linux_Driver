@@ -11,7 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 GS = "/usr/bin/gs"
 CONFIG = Path("/etc/sharp-mx2651-raster-v02/media-sources.json")
 TRAYS = {"auto": None, "tray1": 4, "tray2": 5, "tray3": 7,
