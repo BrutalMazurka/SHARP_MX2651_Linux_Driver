@@ -1,0 +1,263 @@
+#!/usr/bin/python3
+"""CUPS 2.x PDF-to-PCL XL filter for the Sharp MX-2651."""
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+VERSION = "0.2.0"
+GS = "/usr/bin/gs"
+CONFIG = Path("/etc/sharp-mx2651-raster-v02/media-sources.json")
+TRAYS = {"auto": None, "tray1": 4, "tray2": 5, "tray3": 7,
+         "bypass": 3, "manual": 2, "tray4": None, "tray5": None}
+MEDIA = {"auto": None, "plain": "Plain", "recycled": "Recycled",
+         "letterhead": "Letterhead", "preprinted": "Preprinted",
+         "prepunched": "Prepunched", "colored": "Color",
+         "heavy": "Bond", "labels": "Labels"}
+SOURCE_ALIASES = {"main": "tray1", "alternate": "tray2", "upper": "tray1",
+                  "lower": "tray2", "middle": "tray3", "by-pass-tray": "bypass",
+                  "manual-feed": "manual", "tray-1": "tray1", "tray-2": "tray2",
+                  "tray-3": "tray3", "tray-4": "tray4", "tray-5": "tray5"}
+MEDIA_ALIASES = {"stationery": "plain", "stationery-recycled": "recycled",
+                 "stationery-letterhead": "letterhead", "stationery-preprinted": "preprinted",
+                 "stationery-prepunched": "prepunched", "stationery-colored": "colored",
+                 "cardstock": "heavy", "stationery-heavyweight": "heavy"}
+DEFAULTS = {"colormodel": "RGB", "resolution": "600dpi", "sharpquality": "Standard",
+            "inputslot": "Auto", "mediatype": "Auto", "duplex": "None"}
+UEL = b"\x1b%-12345X"
+
+class PrintError(Exception):
+    pass
+
+def info(message):
+    print("INFO: sharp-mx2651: " + message, file=sys.stderr, flush=True)
+
+def interrupted(signum, frame):
+    raise PrintError("Job cancelled")
+
+def ppd_defaults(path):
+    result = DEFAULTS.copy()
+    if path:
+        with open(path, encoding="latin-1") as f:
+            for line in f:
+                m = re.match(r"^\*Default(\w+):\s*(\S+)", line)
+                if m and m[1].lower() in result:
+                    result[m[1].lower()] = m[2].strip('"')
+    return result
+
+def parse_options(raw):
+    result = {}
+    for item in shlex.split(raw):
+        k, sep, v = item.partition("=")
+        result[k.lower()] = v if sep else "true"
+    return result
+
+def choice(v, valid, name):
+    v = v.lower()
+    if v not in valid:
+        raise PrintError("Unsupported " + name + ": " + repr(v))
+    return v
+
+def select(raw, defaults):
+    opts = parse_options(raw)
+    o = {**defaults, **opts}
+    mode = o["colormodel"].lower()
+    if "print-color-mode" in opts:
+        mode = opts["print-color-mode"].lower()
+    mode = {"rgb": "color", "colour": "color", "gray": "mono",
+            "grayscale": "mono", "monochrome": "mono", "automatic": "auto",
+            "auto-monochrome": "mono", "process-monochrome": "mono"}.get(mode, mode)
+    mode = choice(mode, ("color", "mono", "auto"), "color mode")
+    res = o.get("printer-resolution", o["resolution"]).lower()
+    dpi = {"300": 300, "300dpi": 300, "300x300dpi": 300,
+           "600": 600, "600dpi": 600, "600x600dpi": 600}.get(res)
+    if not dpi:
+        raise PrintError("Only 300 and 600 dpi are supported")
+    high = choice(o["sharpquality"], ("standard", "enhanced"), "quality") == "enhanced"
+    if "print-quality" in opts:
+        q = choice(opts["print-quality"], ("3", "4", "5", "draft", "normal", "high"), "IPP quality")
+        dpi = 300 if q in ("3", "draft") else 600
+        high = q in ("5", "high")
+    source = o.get("media-source", o["inputslot"]).lower()
+    media = o.get("media-type", o["mediatype"]).lower()
+    source = choice(SOURCE_ALIASES.get(source, source), TRAYS, "paper source")
+    media = choice(MEDIA_ALIASES.get(media, media), MEDIA, "paper type")
+    sides = o.get("sides", {"none": "one-sided", "duplexnotumble": "two-sided-long-edge",
+                         "duplextumble": "two-sided-short-edge"}.get(o["duplex"].lower(), "invalid"))
+    sides = choice(sides, ("one-sided", "two-sided-long-edge", "two-sided-short-edge"), "sides")
+    if media == "labels" and source not in ("bypass", "manual"):
+        raise PrintError("Labels require bypass/manual feed")
+    if media in ("labels", "heavy") and sides != "one-sided":
+        raise PrintError("Use simplex for labels or heavy paper")
+    return mode, dpi, high, source, media, sides
+
+def tray_number(source):
+    mapping = TRAYS.copy()
+    if CONFIG.exists():
+        with CONFIG.open(encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            raise PrintError("Paper source config must be a JSON object")
+        for key, value in data.items():
+            if key not in TRAYS or key == "auto" or type(value) is not int or not 0 <= value <= 255 or value == 1:
+                raise PrintError("Invalid PCL XL paper source override: " + repr(key))
+            mapping[key] = value
+    number = mapping[source]
+    if number is None and source != "auto":
+        raise PrintError("Optional tray has no calibrated PCL XL MediaSource; see README")
+    return number
+
+def gs(args, stage, probe=False):
+    info(stage)
+    proc = subprocess.Popen([GS, "-q", "-dSAFER", "-dBATCH", "-dNOPAUSE",
+                             "-dPDFSTOPONERROR", "-sstdout=%stderr", *args],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if probe else sys.stderr,
+                            env={**os.environ, "TMPDIR": str(Path(args[-1]).parent)})
+    try:
+        color = ppm_stream_has_color(proc.stdout) if probe else None
+        status = proc.wait()
+        if status:
+            raise PrintError(f"{stage}: Ghostscript returned {status}")
+        return color
+    finally:
+        if probe:
+            proc.stdout.close()
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+def ppm_token(f):
+    token = bytearray()
+    while True:
+        c = f.read(1)
+        if not c:
+            return None
+        if c == b"#":
+            f.readline()
+        elif not c.isspace():
+            token += c
+            break
+    while True:
+        c = f.read(1)
+        if not c or c.isspace():
+            return bytes(token)
+        token += c
+        if len(token) > 64:
+            raise PrintError("Invalid PPM header")
+
+def ppm_stream_has_color(f):
+    """Compare RGB channels of every rendered pixel using bounded memory."""
+    pages = 0
+    color = False
+    while True:
+        magic = ppm_token(f)
+        if magic is None:
+            break
+        if magic != b"P6":
+            raise PrintError("Invalid RGB probe format")
+        w, h, maxval = (int(ppm_token(f)) for _ in range(3))
+        if not (w > 0 and h > 0 and maxval == 255):
+            raise PrintError("Invalid RGB probe dimensions")
+        remaining = w*h*3
+        while remaining:
+            chunk = f.read(min(remaining, 3*65536))
+            if not chunk or len(chunk) % 3:
+                raise PrintError("Truncated RGB probe")
+            if not color and (chunk[0::3] != chunk[1::3] or chunk[0::3] != chunk[2::3]):
+                color = True
+            remaining -= len(chunk)
+        pages += 1
+    if not pages:
+        raise PrintError("No pages in RGB probe")
+    return color
+
+def ppm_has_color(path):
+    with open(path, "rb") as f:
+        return ppm_stream_has_color(f)
+
+def convert(src, out, work, settings):
+    mode, dpi, high, source, media, sides = settings
+    number = tray_number(source)
+    info(f"mode={mode}, dpi={dpi}, enhanced={high}, source={source}, media={media}, sides={sides}")
+    if mode == "auto":
+        try:
+            has_color = gs(["-sDEVICE=ppmraw", f"-r{dpi}", "-sOutputFile=%stdout", str(src)], "Checking RGB pixels", probe=True)
+            mode = "color" if has_color else "mono"
+        except (OSError, ValueError, TypeError, PrintError) as exc:
+            if str(exc) == "Job cancelled":
+                raise
+            info("Auto detection failed; keeping color")
+            mode = "color"
+        info("Automatic color mode selected " + mode)
+    if mode == "color" or high:
+        raster = work / "raster.pdf"
+        args = ["-sDEVICE="+("pdfimage24" if mode == "color" else "pdfimage8"),
+                f"-r{dpi * (2 if high else 1)}"]
+        if high:
+            args += ["-dDownScaleFactor=2"]
+        gs(args + ["-sOutputFile="+str(raster), str(src)], "Rasterizing PDF")
+        if not raster.is_file() or not raster.stat().st_size:
+            raise PrintError("Empty raster PDF")
+        src = raster
+    args = ["-sDEVICE="+("pxlcolor" if mode == "color" else "pxlmono"), f"-r{dpi}",
+            "-dDuplex="+("false" if sides == "one-sided" else "true"),
+            "-dTumble="+("true" if sides == "two-sided-short-edge" else "false")]
+    if number is not None:
+        args += [f"-dMediaPosition={number}"]
+    if MEDIA[media] is not None:
+        args += ["-sMediaType="+MEDIA[media]]
+    gs(args + ["-sOutputFile="+str(out), str(src)], "Generating PCL XL")
+    with out.open("rb") as f:
+        if not f.read(4096).startswith(UEL):
+            raise PrintError("Output is not a PJL job")
+        if out.stat().st_size < 100:
+            raise PrintError("PCL XL output is empty or incomplete")
+        f.seek(-len(UEL), os.SEEK_END)
+        if f.read() != UEL:
+            raise PrintError("Incomplete PCL XL output (missing end marker)")
+
+def main():
+    if len(sys.argv) == 2 and sys.argv[1] == "--version":
+        print(VERSION)
+        return
+    if len(sys.argv) not in (6, 7):
+        raise PrintError("Expected CUPS job-id user title copies options [filename]")
+    copies = int(sys.argv[4])
+    if copies != 1:
+        raise PrintError("Only one copy per job is validated; submit separate single-copy jobs")
+    settings = select(sys.argv[5], ppd_defaults(os.environ.get("PPD")))
+    with tempfile.TemporaryDirectory(prefix="sharp-mx2651-") as tmp:
+        work = Path(tmp)
+        src, out = work / "input.pdf", work / "output.prn"
+        with src.open("wb") as dst:
+            if len(sys.argv) == 7:
+                with open(sys.argv[6], "rb") as f:
+                    shutil.copyfileobj(f, dst)
+            else:
+                shutil.copyfileobj(sys.stdin.buffer, dst)
+        with src.open("rb") as f:
+            if not f.read(1024).lstrip().startswith(b"%PDF-"):
+                raise PrintError("Input is not a PDF")
+        convert(src, out, work, settings)
+        with out.open("rb") as f:
+            shutil.copyfileobj(f, sys.stdout.buffer)
+        sys.stdout.buffer.flush()
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, interrupted)
+    signal.signal(signal.SIGINT, interrupted)
+    try:
+        main()
+    except (PrintError, OSError, ValueError, TypeError) as exc:
+        print("ERROR: sharp-mx2651: " + str(exc), file=sys.stderr)
+        sys.exit(1)

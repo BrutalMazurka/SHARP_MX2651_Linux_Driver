@@ -1,7 +1,0 @@
-Experimental driver 0.1.0. CUPS 2.x PPD workflow. Tested locally only for PDF conversion.
-Install: sudo apt install ./sharp-mx2651-raster_0.1.0_all.deb
-Create queue: sudo lpadmin -p SHARP_RASTER -E -v socket://PRINTER_IP:9100 -P /usr/share/ppd/sharp-raster/Sharp-MX-2651-Raster.ppd
-Print: lp -d SHARP_RASTER -o ColorModel=RGB -o Resolution=600dpi test.pdf
-Use single-copy jobs initially. Duplex, other paper sizes and multipage jobs require physical validation. No finishing or tray selection.
-Remove queue: sudo lpadmin -x SHARP_RASTER
-Remove package: sudo apt remove sharp-mx2651-raster

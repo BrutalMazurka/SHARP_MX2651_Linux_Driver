@@ -1,0 +1,19 @@
+name: Validate driver
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ghostscript cups-client cups-daemon cups-filters python3
+      - run: python3 -m unittest discover -s tests -v
+      - run: cupstestppd ppd/Sharp-MX-2651-Raster-v02.ppd
+      - run: ./packaging/build-deb.sh
+      - run: dpkg-deb --info dist/*.deb && dpkg-deb --contents dist/*.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sharp-mx2651-raster-deb
+          path: dist/*.deb
