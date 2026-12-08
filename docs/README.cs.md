@@ -1,12 +1,14 @@
-# SHARP MX-2651 Raster PCL6 0.2.0 – český návod
+# SHARP MX-2651 Raster PCL6 0.2.1 – český návod
 
 Neoficiální ovladač pro CUPS 2.x. Verze 0.1.0 byla úspěšně vyzkoušena
 na Kubuntu 26.04, Ubuntu 24.04 a Linux Mint 22. Nová verze obsahuje funkce,
-které je zatím nutno ověřit na skutečné tiskárně. Starou frontu nemažte.
+které je zatím nutno ověřit na skutečné tiskárně. Starou frontu nemažte. Verze 0.2.1 opravuje konflikt barevných voleb
+pozorovaný při testu R2. Pokud máte již nainstalovánu verzi 0.2.0, stačí
+aktualizovat DEB; existující frontu SHARP_RASTER_V02 znovu nevytvářejte.
 
 ## Instalace
 ```sh
-sudo apt install ./sharp-mx2651-raster-v02_0.2.0_all.deb
+sudo apt install ./sharp-mx2651-raster-v02_0.2.1_all.deb
 IP=192.168.1.100 # změňte na adresu tiskárny
 sudo lpadmin -p SHARP_RASTER_V02 -E -v "socket://${IP}:9100" \
   -P /usr/share/ppd/sharp-raster-v02/Sharp-MX-2651-Raster-v02.ppd
@@ -14,7 +16,7 @@ lpoptions -p SHARP_RASTER_V02 -l
 cupstestppd /usr/share/ppd/sharp-raster-v02/Sharp-MX-2651-Raster-v02.ppd
 ```
 Port 9100 musí být dostupný; používejte důvěryhodnou síť (přenos není šifrován).
-Balíček 0.2.0 se instaluje vedle 0.1.0, nikoli místo něj.
+Balíček 0.2.1 se instaluje vedle 0.1.0, nikoli místo něj.
 
 ## Tisk
 ```sh
@@ -45,7 +47,10 @@ lp -d SHARP_RASTER_V02 -o SharpQuality=Enhanced -o Resolution=600dpi test.pdf
   i v nastavení zásobníku tiskárny. Štítky vyžadují ruční/boční podavač
   a jednostranný tisk, těžký papír rovněž jednostranný.
 - IPP volby (např. print-color-mode, print-quality, media-source)
-  přebíjejí odpovídající PPD volby, pokud jsou obě přítomné.
+  přebíjejí odpovídající PPD volby, pokud jsou obě přítomné, s výjimkou
+  barevného režimu. Při konfliktu výslovných barevných voleb má přednost
+  černobílý tisk, potom Auto a až pak barevný tisk. Pokud je uvedena jen
+  jedna volba, platí ona; výchozí nastavení PPD se použije bez obou voleb.
 - Zatím tiskněte jednu kopii na úlohu. Více kopií není ověřeno.
 
 ## Zásobníky

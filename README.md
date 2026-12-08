@@ -1,4 +1,4 @@
-# Sharp MX-2651 Raster PCL6 driver (0.2.0)
+# Sharp MX-2651 Raster PCL6 driver (0.2.1)
 
 Unofficial, independent CUPS 2.x driver for the Sharp MX-2651. No Sharp binary
 filter or PostScript option is needed. This project is not affiliated with Sharp
@@ -6,7 +6,9 @@ or Artifex. Their names identify compatible hardware and software.
 
 **Status:** 0.1.0 was physically verified on Kubuntu 26.04, Ubuntu 24.04 and
 Linux Mint 22: color/monochrome, 300/600 dpi and desktop application printing.
-0.2.0 is an experimental release; its software tests pass, but its new
+0.2.0 user tests R1, R3, R4 and R5 passed; R2 printed in color instead of gray.
+0.2.1 fixes a reproducible conflict between PPD and IPP color options. Its
+software tests pass, but the fix and the remaining new
 hardware features require validation. Linux Mint 21 and Ubuntu 26.04 have not
 been independently validated with this driver.
 
@@ -33,7 +35,7 @@ The socket protocol does not encrypt print data.
 
 ```sh
 gs -h | grep -E 'pdfimage24|pdfimage8|ppmraw|pxlcolor|pxlmono'
-sudo apt install ./sharp-mx2651-raster-v02_0.2.0_all.deb
+sudo apt install ./sharp-mx2651-raster-v02_0.2.1_all.deb
 IP=192.168.1.100 # replace with the actual printer address
 sudo lpadmin -p SHARP_RASTER_V02 -E -v "socket://${IP}:9100" \
   -P /usr/share/ppd/sharp-raster-v02/Sharp-MX-2651-Raster-v02.ppd
@@ -48,7 +50,7 @@ CUPS 3.x is not supported.
 ## Options
 
 | Option | Choices |
-|:---|:---|
+|---|---|
 | ColorModel | RGB (default), Gray, Auto |
 | Resolution | 300dpi, 600dpi (default) |
 | SharpQuality | Standard (default), Enhanced (2x supersampling, slower) |
@@ -68,7 +70,11 @@ lp -d SHARP_RASTER_V02 -o SharpQuality=Enhanced -o Resolution=600dpi test.pdf
 
 IPP options print-color-mode, printer-resolution, print-quality, sides,
 media-source and media-type also have explicit aliases. If both the
-corresponding PPD option and an IPP option occur, IPP wins. print-quality
+corresponding PPD option and an IPP option occur, IPP wins except for color.
+For conflicting explicit color options, monochrome wins, then automatic, then
+color, so a grayscale request cannot be silently overridden. If only one
+color option is present, it is used; otherwise the PPD default is used when
+neither is supplied. print-quality
 3/4/5 selects 300 standard/600 standard/600 enhanced respectively.
 For reliable selection from the CLI use one naming convention at a time.
 The filter reads PPD defaults and does not execute PPD code.
@@ -91,7 +97,7 @@ MediaSource is emitted. All explicit selections are **hardware-test
 candidates**, using standard PCL XL values, not the PostScript PPD numbering:
 
 | Source | PCL XL MediaSource |
-|:---|:---|
+|---|---:|
 | Manual | 2 |
 | Bypass | 3 |
 | Tray1 | 4 |
@@ -154,7 +160,6 @@ MIT license for this project; Ghostscript and CUPS are separate system
 dependencies under their own licenses.
 
 References:
-
 - https://www.cups.org/doc/man-filter.html
 - https://www.cups.org/doc/spec-ppd.html
 - https://ghostscript.readthedocs.io/en/latest/Devices.html

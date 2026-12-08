@@ -1,4 +1,4 @@
-# Hardware acceptance checklist for 0.2.0
+# Hardware acceptance checklist for 0.2.1
 
 Run on a new queue in parallel with 0.1.0. Start with A4 plain paper, simplex,
 one copy. Check the actual paper source in the printer job history and watch
@@ -6,7 +6,7 @@ for errors; use only trays that physically exist. Stop incorrect media jobs
 rather than allowing unintended paper substitutions.
 
 | ID | Option / action | Expected |
-|:---|:---|:---|
+|---|---|---|
 | R1 | RGB 600 dpi, Standard, Auto source/type | Color same as 0.1.0 |
 | R2 | Gray 600 dpi, Standard | Correct gray text and shades |
 | R3 | RGB 300 dpi | Correct color, lower data size |
@@ -32,11 +32,10 @@ Special media should only be tested after normal paper works and with
 manufacturer-approved settings.
 
 Software checks:
-
 ```sh
 python3 -m unittest discover -s tests -v
 cupstestppd ppd/Sharp-MX-2651-Raster-v02.ppd
-sudo apt install ./dist/sharp-mx2651-raster-v02_0.2.0_all.deb
+sudo apt install ./dist/sharp-mx2651-raster-v02_0.2.1_all.deb
 cupsfilter --list-filters -p /usr/share/ppd/sharp-raster-v02/Sharp-MX-2651-Raster-v02.ppd \
  -m printer/foo -e test.pdf
 cupsfilter -p /usr/share/ppd/sharp-raster-v02/Sharp-MX-2651-Raster-v02.ppd \

@@ -34,9 +34,8 @@ nc -N -w 10 "$IP" 9100 < raster.prn
 
 Observed with Ghostscript 10.06.0: vector prints black, green, blue and
 cyan as black; red, magenta and yellow disappear; grays are correct.
-Raster prints in color. 
-
-A Windows PCL6 stream printed correctly even with Ghostscript PJL. Replacing Ghostscript PJL with Windows PJL did not help.
+Raster prints in color. A Windows PCL6 stream printed correctly even with
+Ghostscript PJL. Replacing Ghostscript PJL with Windows PJL did not help.
 Changing the declared protocol or RGB array count encoding did not help.
-
-The exact incompatible vector operator remains unknown.
+The exact incompatible vector operator remains unknown. Include your
+firmware and version details in a bug report; do not attach private jobs.

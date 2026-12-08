@@ -53,6 +53,37 @@ class TestFilter(unittest.TestCase):
         self.assert_job(self.run_filter("ColorModel=Auto Resolution=300dpi"), False)
         self.assert_job(self.run_filter("ColorModel=Auto Resolution=300dpi", "mixed"), True)
 
+    def test_conflicting_color_options(self):
+        for opts in (
+            "ColorModel=Gray print-color-mode=color",
+            "print-color-mode=color ColorModel=Gray",
+            "ColorModel=RGB print-color-mode=monochrome",
+            "ColorModel=Auto print-color-mode=monochrome",
+            "ColorModel=Gray print-color-mode=auto",
+            "ColorModel=Grayscale print-color-mode=color",
+            "ColorModel=Greyscale print-color-mode=color",
+        ):
+            with self.subTest(opts=opts):
+                job = self.run_filter(opts + " Resolution=300dpi", "mixed")
+                self.assert_job(job, False)
+                self.assertIn(b"effective=mono", job.stderr)
+                self.assertNotIn(b"Checking RGB pixels", job.stderr)
+                self.assertNotIn(b"Rasterizing PDF", job.stderr)
+        for opts in ("ColorModel=Auto print-color-mode=color", "ColorModel=RGB print-color-mode=auto"):
+            with self.subTest(opts=opts):
+                job = self.run_filter(opts + " Resolution=300dpi", "gray")
+                self.assert_job(job, False)
+                self.assertIn(b"effective=auto", job.stderr)
+                self.assert_job(self.run_filter(opts + " Resolution=300dpi", "mixed"), True)
+
+    def test_single_color_option_overrides_default(self):
+        # A PPD default is used only if no explicit color choice was supplied.
+        defaults = {**sharp.DEFAULTS, "colormodel": "Gray"}
+        self.assertEqual(sharp.select("print-color-mode=color", defaults)[0], "color")
+        self.assertEqual(sharp.select("", defaults)[0], "mono")
+        self.assertEqual(sharp.select("ColorModel=RGB", defaults)[0], "color")
+        self.assertEqual(sharp.select("ColorModel=Gray", sharp.DEFAULTS)[0], "mono")
+
     def test_quality_and_media(self):
         job = self.run_filter("ColorModel=RGB Resolution=300dpi SharpQuality=Enhanced InputSlot=Tray2 MediaType=Recycled")
         self.assert_job(job, True)

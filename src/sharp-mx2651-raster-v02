@@ -11,7 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 GS = "/usr/bin/gs"
 CONFIG = Path("/etc/sharp-mx2651-raster-v02/media-sources.json")
 TRAYS = {"auto": None, "tray1": 4, "tray2": 5, "tray3": 7,
@@ -64,16 +64,36 @@ def choice(v, valid, name):
         raise PrintError("Unsupported " + name + ": " + repr(v))
     return v
 
+def normalize_color_mode(value):
+    value = value.lower()
+    mode = {"rgb": "color", "colour": "color", "gray": "mono",
+            "grey": "mono", "grayscale": "mono", "greyscale": "mono",
+            "monochrome": "mono", "automatic": "auto",
+            "auto-monochrome": "mono", "process-monochrome": "mono"}.get(value, value)
+    return choice(mode, ("color", "mono", "auto"), "color mode")
+
+def select_color_mode(opts, defaults):
+    # CUPS can supply PPD and IPP color options simultaneously; one may
+    # represent an application/queue default rather than the user's selection.
+    # Never discard a monochrome request. Auto beats a conflicting color
+    # default, ensuring that automatic detection still works.
+    ppd = normalize_color_mode(opts["colormodel"]) if "colormodel" in opts else None
+    ipp = normalize_color_mode(opts["print-color-mode"]) if "print-color-mode" in opts else None
+    if ppd is None and ipp is None:
+        mode = normalize_color_mode(defaults["colormodel"])
+    elif ppd is None or ipp is None:
+        mode = ppd if ppd is not None else ipp
+    else:
+        mode = min((ppd, ipp), key=("mono", "auto", "color").index)
+        if ppd != ipp:
+            info(f"Conflicting color options: ColorModel={ppd}, print-color-mode={ipp}; selected {mode}")
+    info(f"Color selection: PPD={ppd or 'absent'}, IPP={ipp or 'absent'}, effective={mode}")
+    return mode
+
 def select(raw, defaults):
     opts = parse_options(raw)
     o = {**defaults, **opts}
-    mode = o["colormodel"].lower()
-    if "print-color-mode" in opts:
-        mode = opts["print-color-mode"].lower()
-    mode = {"rgb": "color", "colour": "color", "gray": "mono",
-            "grayscale": "mono", "monochrome": "mono", "automatic": "auto",
-            "auto-monochrome": "mono", "process-monochrome": "mono"}.get(mode, mode)
-    mode = choice(mode, ("color", "mono", "auto"), "color mode")
+    mode = select_color_mode(opts, defaults)
     res = o.get("printer-resolution", o["resolution"]).lower()
     dpi = {"300": 300, "300dpi": 300, "300x300dpi": 300,
            "600": 600, "600dpi": 600, "600x600dpi": 600}.get(res)

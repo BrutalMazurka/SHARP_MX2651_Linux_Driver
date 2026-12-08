@@ -13,4 +13,4 @@ install -m 644 "$root/ppd/Sharp-MX-2651-Raster-v02.ppd" "$tmp/usr/share/ppd/shar
 install -m 644 "$root/README.md" "$root/LICENSE" "$root/CHANGELOG.md" "$root/docs/README.cs.md" "$root/docs/TESTING.md" "$tmp/usr/share/doc/sharp-mx2651-raster-v02/"
 chmod 755 "$tmp"
 chmod -R g-s "$tmp"
-dpkg-deb --root-owner-group --build "$tmp" "$out/sharp-mx2651-raster-v02_0.2.0_all.deb"
+dpkg-deb --root-owner-group --build "$tmp" "$out/sharp-mx2651-raster-v02_0.2.1_all.deb"
