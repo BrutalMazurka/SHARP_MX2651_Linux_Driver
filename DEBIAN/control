@@ -1,0 +1,7 @@
+Package: sharp-mx2651-raster
+Version: 0.1.0
+Architecture: all
+Maintainer: Local experimental driver <local@localhost>
+Depends: cups, cups-filters, ghostscript, python3
+Description: Experimental raster PCL XL driver for Sharp MX-2651
+ RGB raster workaround for incompatible vector color output.
