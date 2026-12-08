@@ -35,7 +35,8 @@ jobs:
           test -f "$1"
           dpkg-deb --info "$1"
           dpkg-deb --contents "$1"
-          sudo dpkg -i "$1"
+          sudo apt-get install -y "./$1"
+          test "$(dpkg-query -W -f='${Status}' sharp-mx2651-raster-v02)" = "install ok installed"
           test -x /usr/lib/cups/filter/sharp-mx2651-raster-v02
           /usr/lib/cups/filter/sharp-mx2651-raster-v02 --version
 
